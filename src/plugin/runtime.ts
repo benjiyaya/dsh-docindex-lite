@@ -135,7 +135,7 @@ export class KnowledgeBaseRuntime {
     if (provider === undefined || model === undefined) {
       throw new Error(
         "no model is routed for this session, and the plugin has no " +
-          "provider/model configured — set them in the dsh-docindex config",
+          "provider/model configured — set them in the dsh-docindex-lite config",
       );
     }
     return { provider, model };

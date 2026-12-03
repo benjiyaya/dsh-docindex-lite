@@ -397,7 +397,7 @@ function routeState(deps: ApiDeps): Record<string, unknown> {
         route_error:
           "No model route resolved for page actions, so ingestion and reasoning " +
           "search are unavailable from here. Set provider and model in the " +
-          "dsh-docindex config, or pick a default model in Settings.",
+          "dsh-docindex-lite config, or pick a default model in Settings.",
       }
     : { route };
 }
@@ -570,7 +570,7 @@ function requireRoute(deps: ApiDeps): { provider: string; model: string } {
     throw new ApiError(
       "no-model",
       "This action needs a model route. Set provider and model in the " +
-        "dsh-docindex plugin config, or choose a default model in Settings.",
+        "dsh-docindex-lite plugin config, or choose a default model in Settings.",
     );
   }
   return route;
