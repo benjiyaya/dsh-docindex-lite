@@ -326,46 +326,6 @@ indexed. Every ingest reports the tokens it used, and DSH meters usage centrally
 
 ---
 
-## Using the framework without DSH
-
-The DocIndex core is independent of the plugin layer and works as a plain library
-against any OpenAI-compatible endpoint:
-
-```ts
-import {
-  KbDatabase,
-  DocIndex,
-  OpenAICompatibleLLMClient,
-} from "dsh-docindex-lite";
-
-const kb = await KbDatabase.open({ path: "./kb.sqlite" });
-
-const di = new DocIndex({
-  kb,
-  namespace: "default",
-  llm: new OpenAICompatibleLLMClient({
-    apiKey: process.env.API_KEY!,
-    baseUrl: "https://api.openai.com/v1",
-    model: "gpt-4o",
-  }),
-});
-
-await di.warmStart();                       // rehydrate BM25 from the file
-await di.ingestDocument("./handbook.pdf");
-await di.ingestDocument("./notes.md");
-
-const { passages } = await di.retrieve("what is the warranty period?");
-for (const p of passages) {
-  console.log(p.doc_name, "›", p.breadcrumbs.join(" › "));
-  console.log(p.text);
-}
-
-kb.close();
-```
-
-`DocIndexLLMClient` is an interface, and you can implement it to point DocIndex at
-any model backend. The DSH plugin does exactly this with `ctx.llm`.
-
 ---
 
 ## Architecture
