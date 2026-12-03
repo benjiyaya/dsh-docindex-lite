@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DocIndex 知识库",
+    "description": "面向文本文档的本地、无向量化 RAG 知识库：索引 PDF、Markdown、文本与 DOCX，使用 BM25 与大模型遍历结构树进行检索，并可在侧边栏页面中查看文件表格与 3D 知识图谱。无需向量库，也无需视觉模型。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,18 @@
+# Build output is committed so the plugin installs from GitHub with no build step
+# (see README "Installing"). Everything below is local-only.
+node_modules/
+*.tsbuildinfo
+
+# Local knowledge bases and scratch data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+/tmp/
+/.scratch/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

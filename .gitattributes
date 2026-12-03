@@ -1,0 +1,11 @@
+# Normalise line endings so the committed build output and sources stay stable
+# across platforms.
+* text=auto eol=lf
+
+# Generated build output — collapse it in diffs and reviews. It is committed so
+# the plugin installs from Git with no build step (see README "Install").
+lib/** linguist-generated=true
+
+*.png binary
+*.jpg binary
+*.sqlite binary

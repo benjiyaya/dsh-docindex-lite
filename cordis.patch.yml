@@ -1,0 +1,19 @@
+# dsh-docindex-lite bundle patch: inserts the text-only DocIndex knowledge-base
+# plugin into a profile's layer stack.
+#
+# Every setting has a working default, so no `config:` block is required. To
+# override, restate the whole block on this row in your profile's
+# cordis.patch.yml — a patch REPLACES a row's config, it does not merge:
+#
+#   - id: dsh-docindex-lite
+#     name: 'dsh-docindex-lite'
+#     config:
+#       namespace: work
+#       duplicateCheck: true
+#       duplicateRefuseThreshold: 0.85
+#       enableUi: true          # the sidebar page's /api/docindex-lite route
+#       maxUploadBytes: 33554432
+#       graphMaxNodes: 900
+- insert:
+    - id: dsh-docindex-lite
+      name: 'dsh-docindex-lite'

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DocIndex knowledge base",
+    "description": "A local, vectorless RAG knowledge base for text documents: ingest PDF, Markdown, text and Word files, search them with BM25 plus an LLM walk of each section tree, and inspect the whole base from a sidebar page with a file table and a 3D knowledge graph. No embeddings, no vector database, and no vision model required.",
+    "detail": "docs/DETAIL.md"
+  }
+}
