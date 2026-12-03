@@ -84,7 +84,7 @@ parsers (`pdfjs-dist`, `mammoth`) come with the plugin.
 ## Install
 
 ```sh
-dsh plugin --profile web add github:<you>/dsh-docindex-lite
+dsh plugin --profile web add github:benjiyaya/dsh-docindex-lite
 dsh plugin --profile web add /path/to/dsh-docindex-lite     # local checkout
 ```
 
