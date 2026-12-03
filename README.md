@@ -19,6 +19,12 @@ DSH:  → docindex_ingest_document  handbook.pdf   … 84 nodes indexed
 The whole knowledge base is one SQLite file, and it searches with the model your
 session is already using.
 
+<img width="1540" height="680" alt="Screenshot 2026-12-04 040000" src="https://github.com/user-attachments/assets/60d9fe43-b934-425f-b684-110da6845993" />
+
+
+<img width="1251" height="829" alt="Screenshot 2026-12-04 035915" src="https://github.com/user-attachments/assets/3b99b507-b693-4b61-94d6-6b0cf3d54ac1" />
+
+
 ---
 
 ## Made for open-source text models
