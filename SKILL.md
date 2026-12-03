@@ -107,8 +107,8 @@ rollups), `minOutputTokens` (2048, for reasoning models).
 ## Relationship to Other Code
 
 - This repository (`dsh-docindex-lite`) is the plugin source (TS/Node). The
-  framework core is storage-agnostic and usable standalone (see README "Using the
-  framework without DSH").
+  framework core is storage-agnostic and usable standalone through the package's
+  `KbDatabase` and `DocIndex` exports (see `src/index.ts`).
 - The full `dsh-docindex` plugin is the multimodal sibling: images, audio, video,
   OCR, FFmpeg, timestamps. It is a separate install, not a replacement — both
   register the same `docindex_*` tool names, so install one.
