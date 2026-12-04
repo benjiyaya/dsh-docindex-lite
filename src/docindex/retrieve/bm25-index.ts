@@ -304,9 +304,18 @@ function parseIndexId(indexId: string): [string, string] {
 /**
  * Assign a 0–1 confidence to each hit based on the score distribution.
  * The top hit's confidence reflects how separated it is from the rest.
+ *
+ * A single hit has no distribution to compare against, so it cannot be called
+ * decisive: `top / (top + 0)` used to yield 1.0 and skip the reasoning walk
+ * entirely. One hit is reported as 0.5, below the default fast-track threshold,
+ * so the walk still runs.
  */
 function assignConfidence(hits: BM25Hit[]): void {
   if (hits.length === 0) return;
+  if (hits.length === 1) {
+    if (hits[0]) hits[0].confidence = 0.5;
+    return;
+  }
   const top = hits[0]!.score;
   const rest = hits.slice(1);
   const meanRest = rest.length > 0 ? rest.reduce((s, h) => s + h.score, 0) / rest.length : 0;
