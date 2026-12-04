@@ -12,8 +12,10 @@ export declare const TABLES: {
     readonly DOCS: "docindex_docs";
     /** Tree structures + cached page text (one row per document). */
     readonly TREES: "docindex_trees";
-    /** BM25 warm cache (tokenized node titles + summaries). */
+    /** BM25 warm cache (tokenized node titles + bodies). */
     readonly BM25: "docindex_bm25";
+    /** Small key/value store for schema-independent bookkeeping. */
+    readonly META: "docindex_meta";
 };
 /**
  * Back-compat alias. The upstream framework referred to these as collections;
@@ -26,8 +28,10 @@ export declare const COLLECTIONS: {
     readonly DOCS: "docindex_docs";
     /** Tree structures + cached page text (one row per document). */
     readonly TREES: "docindex_trees";
-    /** BM25 warm cache (tokenized node titles + summaries). */
+    /** BM25 warm cache (tokenized node titles + bodies). */
     readonly BM25: "docindex_bm25";
+    /** Small key/value store for schema-independent bookkeeping. */
+    readonly META: "docindex_meta";
 };
 /**
  * Default filename for the knowledge-base database.

@@ -38,6 +38,13 @@ export interface DocNode {
     line_num?: number;
     /** Child nodes. */
     nodes?: DocNode[];
+    /**
+     * Set on nodes the pipeline synthesised rather than the parser: the preamble
+     * before the first heading, and a section's own text between its heading and
+     * its first sub-heading. Dropped at ingest when they turn out to hold nothing
+     * but the heading line.
+     */
+    synthetic?: boolean;
     /** Provenance: how the heading/structure was derived. */
     parser_meta?: {
         heading_detected_by: DocIndexHeadingSource;

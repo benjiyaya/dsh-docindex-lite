@@ -33,6 +33,20 @@ const log = createLogger("docindex-tree-builder");
 /** Rough tokens-per-character ratio for budget checks (chars / 4). */
 const CHARS_PER_TOKEN = 4;
 
+/**
+ * Longest line-chunk a node may span, in characters.
+ *
+ * A node bigger than the retrieval budget can never be returned whole: the
+ * assembler truncates it and the tail becomes unreachable again, only quieter.
+ * So line-chunking is capped by both the node limit and 90% of the context
+ * budget (the margin covers the title and the token estimate).
+ */
+function lineChunkChars(config: DocIndexConfig): number {
+  const byNode = config.maxTokenNumEachNode * CHARS_PER_TOKEN;
+  const byBudget = Math.floor(config.contextTokenBudget * CHARS_PER_TOKEN * 0.9);
+  return Math.max(CHARS_PER_TOKEN * 100, Math.min(byNode, byBudget));
+}
+
 /** Max recursive split depth (safety bound). */
 const MAX_SPLIT_DEPTH = 4;
 
@@ -72,6 +86,10 @@ export async function buildTree(
 
   // Recursive split for oversized nodes.
   structure = splitOversizedRecursive(structure, output, config, 0);
+
+  // Line-anchored leaves with no sub-headings still need chopping, or one
+  // 3 MB section becomes one 3 MB summary prompt and one unreachable node.
+  structure = splitOversizedLineLeaves(structure, output, config);
 
   // Assign node_ids + parser_meta.
   attachIdsAndMeta(structure, headingSource);
@@ -187,15 +205,51 @@ function buildFromHeadings(headings: FlatHeading[], output: ParserOutput, isPdf:
  */
 function buildByGrouping(output: ParserOutput, config: DocIndexConfig, isPdf: boolean): DocNode[] {
   if (!isPdf) {
-    // Markdown with no headers → one root holding the whole doc.
-    return [
-      {
-        title: "Document",
+    // No headings at all: chunk the text by token budget on line boundaries, so
+    // the tail of a long plain-text file is reachable at all. One node for the
+    // whole file meant the first search hit carried everything and the rest was
+    // stored but never indexed.
+    const content = output.pages[0]?.content ?? "";
+    const lines = content.split("\n");
+    const maxChars = lineChunkChars(config);
+    const nodes: DocNode[] = [];
+    let startLine = 1;
+    let chars = 0;
+    let firstLine = "";
+
+    const flush = (endLine: number): void => {
+      if (endLine < startLine) return;
+      const title = firstLine.trim() || `Lines ${startLine}–${endLine}`;
+      nodes.push({
+        title: title.length > 90 ? `${title.slice(0, 89)}…` : title,
         node_id: "",
-        start_index: 1,
-        end_index: Math.max(output.line_count ?? 1, 1),
-      },
-    ];
+        start_index: startLine,
+        end_index: endLine,
+        line_num: startLine,
+      });
+      startLine = endLine + 1;
+      chars = 0;
+      firstLine = "";
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i] ?? "";
+      if (firstLine.length === 0 && line.trim().length > 0) firstLine = line;
+      chars += line.length + 1;
+      if (chars >= maxChars) flush(i + 1);
+    }
+    if (startLine <= lines.length) flush(lines.length);
+
+    return nodes.length > 0
+      ? nodes
+      : [
+          {
+            title: "Document",
+            node_id: "",
+            start_index: 1,
+            end_index: Math.max(output.line_count ?? 1, 1),
+          },
+        ];
   }
 
   const maxTokens = config.maxTokenNumEachNode;
@@ -295,6 +349,66 @@ function estimateNodeTokens(node: DocNode, output: ParserOutput): number {
     }
   }
   return Math.ceil(chars / CHARS_PER_TOKEN);
+}
+
+/**
+ * Split line-anchored leaves that exceed the token budget into line-bounded
+ * chunks.
+ *
+ * The heading-based splitter can only divide a node that has sub-headings. A
+ * single `# Title` followed by megabytes of prose has none, so it stayed one
+ * node: the whole body went into one summary prompt and only that node was ever
+ * returned. Chunking is worse structure but retrievable structure.
+ */
+function splitOversizedLineLeaves(
+  nodes: DocNode[],
+  output: ParserOutput,
+  config: DocIndexConfig,
+): DocNode[] {
+  if (output.type === "pdf") return nodes;
+  const lines = (output.pages[0]?.content ?? "").split("\n");
+  const maxChars = lineChunkChars(config);
+
+  const walk = (list: DocNode[]): DocNode[] => {
+    for (const node of list) {
+      if (node.nodes?.length) {
+        node.nodes = walk(node.nodes);
+        continue;
+      }
+      const start = node.line_num ?? node.start_index;
+      const end = node.end_index;
+      let chars = 0;
+      for (let i = start - 1; i <= end - 1 && i < lines.length; i++) {
+        chars += (lines[i]?.length ?? 0) + 1;
+      }
+      if (chars <= maxChars || end <= start) continue;
+
+      const children: DocNode[] = [];
+      let chunkStart = start;
+      let chunkChars = 0;
+      for (let i = start - 1; i <= end - 1 && i < lines.length; i++) {
+        chunkChars += (lines[i]?.length ?? 0) + 1;
+        if (chunkChars < maxChars && i !== end - 1) continue;
+        const chunkEnd = i + 1;
+        children.push({
+          title:
+            children.length === 0
+              ? node.title
+              : `${node.title} (cont. ${children.length + 1})`,
+          node_id: "",
+          start_index: chunkStart,
+          end_index: chunkEnd,
+          line_num: chunkStart,
+        });
+        chunkStart = chunkEnd + 1;
+        chunkChars = 0;
+      }
+      if (children.length > 1) node.nodes = children;
+    }
+    return list;
+  };
+
+  return walk(nodes);
 }
 
 // ── Post-assembly decoration ────────────────────────────────────────────────

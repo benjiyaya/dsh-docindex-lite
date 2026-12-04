@@ -226,6 +226,17 @@ function ensureSchema(db: DatabaseSync): void {
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_bm25_ns ON ${TABLES.BM25}(namespace)`,
   );
+
+  // Bookkeeping that is not worth a column on any row: the tokenizer version
+  // stamps the caches derived from it, so a tokenizer change can rebuild them
+  // instead of leaving every stored token unmatchable. Additive table, no
+  // schema-version bump: older builds simply ignore it.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ${TABLES.META} (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    ) STRICT
+  `);
 }
 
 function stampIfFresh(db: DatabaseSync): void {

@@ -72,6 +72,11 @@ configured.
 Lexical matching is weaker than embeddings at pure synonym search. The tree walk
 covers that gap, at the cost of a few LLM calls when BM25 is not confident.
 
+The tokenizer is Unicode-aware. Accented Latin, Cyrillic and other alphabetic
+scripts tokenise normally, accents included. Chinese, Japanese and Korean text has
+no spaces between words, so it is indexed as character bigrams; a query in those
+scripts matches lexically instead of falling through to the model walk.
+
 ---
 
 ## Requirements

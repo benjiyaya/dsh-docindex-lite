@@ -13,8 +13,10 @@ export const TABLES = {
   DOCS: "docindex_docs",
   /** Tree structures + cached page text (one row per document). */
   TREES: "docindex_trees",
-  /** BM25 warm cache (tokenized node titles + summaries). */
+  /** BM25 warm cache (tokenized node titles + bodies). */
   BM25: "docindex_bm25",
+  /** Small key/value store for schema-independent bookkeeping. */
+  META: "docindex_meta",
 } as const;
 
 /**

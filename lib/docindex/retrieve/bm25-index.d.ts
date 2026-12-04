@@ -1,5 +1,5 @@
 /**
- * BM25 index — in-memory scorer over node titles + summaries, with warm-cache
+ * BM25 index — in-memory scorer over node titles + text, with warm-cache
  * persistence.
  *
  * Replaces PageIndex's Mongo `$regex` document search with proper BM25 ranking
@@ -9,13 +9,15 @@
  * single-shot engine — you add all docs, consolidate once, then search. You
  * cannot add documents after consolidation. So we keep our own address map +
  * cached tokens as the source of truth, and rebuild the wink engine lazily on
- * the first search after any mutation (add/remove). Rebuild is cheap because
- * we cache tokenized titles+summaries (no re-tokenization of bodies — only
- * whitespace joins). For very large corpora, a future optimization could batch
- * rebuilds on a debounce; v1 rebuilds per search.
+ * the first search after any mutation (add/remove). Rebuild is cheap because we
+ * cache tokenized titles+bodies (no re-tokenization of bodies — only whitespace
+ * joins). For very large corpora, a future optimization could batch rebuilds on
+ * a debounce; v1 rebuilds per search.
  *
  * The warm cache (docindex_bm25) survives restarts so the address map can be
- * rehydrated without re-walking trees.
+ * rehydrated without re-walking trees. Cached tokens carry an implicit
+ * tokenizer version: when `TOKENIZER_VERSION` changes, the records are stale and
+ * the bridge rebuilds them from the stored trees (see `warmStart` in bridge.ts).
  */
 import type { DocNode } from "../../types.js";
 import { BM25Cache } from "../storage/bm25-cache.js";
@@ -60,13 +62,18 @@ export declare class BM25Index {
      * Add (or replace) all nodes of a document. Records are cached; the wink
      * engine is rebuilt lazily on the next search.
      *
-     * For branch/inner nodes (which have no summary or text of their own), the
-     * body is synthesized from the concatenated text+summaries of all descendant
-     * leaves. This makes every node in the tree searchable, not just leaves.
+     * Leaf nodes are indexed on their full text plus their summary, so an
+     * identifier buried in a long section is still findable. Branch nodes get
+     * their title only: they carry no content of their own, and indexing a
+     * synthesized body made every parent outrank its own children while returning
+     * nothing usable. A branch that does win on its title is resolved to its
+     * leaves at assembly time.
      */
     addDocument(docId: string, structure: DocNode[]): Promise<void>;
     /** Remove a document from the index + cache. */
     removeDocument(docId: string): void;
+    /** Drop every record (used when the cache is stale and must be rebuilt). */
+    clear(): void;
     /** Drop cache records for a doc (used on document deletion). */
     dropCached(docId: string): Promise<void>;
     /**
@@ -103,7 +110,29 @@ export declare class BM25Index {
     private findTitle;
 }
 /**
- * Tokenizer: lowercase → split on non-word → drop stopwords + length ≤ 2.
+ * Recursively collect text + summaries from all descendant leaves of a branch
+ * node. Retained for callers that want a section's whole text in one string;
+ * the index itself no longer synthesizes branch bodies.
+ */
+export declare function collectDescendantText(node: DocNode, cap?: number): string;
+/**
+ * Bump when the tokenizer's output shape changes.
+ *
+ * Cached BM25 rows hold tokens, not text, so a tokenizer change makes every
+ * stored row unusable: the query is tokenized one way and the corpus another,
+ * and nothing matches. The bridge compares this against the stored marker and
+ * rebuilds the cache from the trees when they differ.
+ */
+export declare const TOKENIZER_VERSION = 2;
+/**
+ * Tokenizer: NFKC → lowercase → split on anything that is not a letter or
+ * digit → drop stopwords and tokens of one or two characters.
+ *
+ * CJK runs are written without spaces, so a whitespace split produces one
+ * enormous token per sentence and nothing ever matches. Those runs are emitted
+ * as character bigrams instead (a single-character run as itself), which is the
+ * standard cheap approach for Chinese, Japanese and Korean text and needs no
+ * dictionary.
  *
  * Exported because a similarity comparison is only meaningful when both sides
  * surface the same way; a second tokenizer would silently shift every score.

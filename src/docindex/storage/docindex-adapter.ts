@@ -403,6 +403,36 @@ export class DocIndexAdapter {
       .map((p) => ({ page: p, content: map.get(p) as string }));
   }
 
+  // ── Bookkeeping ──────────────────────────────────────────────────────────
+
+  /** Read a small key/value flag (see `TABLES.META`). */
+  async getMeta(key: string): Promise<string | undefined> {
+    const row = this.db
+      .prepare(`SELECT value FROM ${TABLES.META} WHERE key = ?`)
+      .get(key) as { value: string } | undefined;
+    return row?.value;
+  }
+
+  /** Write a small key/value flag. */
+  async setMeta(key: string, value: string): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO ${TABLES.META} (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(key, value);
+  }
+
+  /**
+   * Drop the BM25 cache rows for this namespace. They are derived data: the
+   * trees are the source of truth, so rebuilding from them loses nothing.
+   */
+  async wipeBm25(): Promise<void> {
+    this.db
+      .prepare(`DELETE FROM ${TABLES.BM25} WHERE namespace = ?`)
+      .run(this.namespace);
+  }
+
   // ── Delete ───────────────────────────────────────────────────────────────
 
   /**

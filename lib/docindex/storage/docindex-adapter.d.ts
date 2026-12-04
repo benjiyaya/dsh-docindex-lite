@@ -114,6 +114,15 @@ export declare class DocIndexAdapter {
         page: number;
         content: string;
     }>>;
+    /** Read a small key/value flag (see `TABLES.META`). */
+    getMeta(key: string): Promise<string | undefined>;
+    /** Write a small key/value flag. */
+    setMeta(key: string, value: string): Promise<void>;
+    /**
+     * Drop the BM25 cache rows for this namespace. They are derived data: the
+     * trees are the source of truth, so rebuilding from them loses nothing.
+     */
+    wipeBm25(): Promise<void>;
     /**
      * Delete a document, its tree and its BM25 rows.
      *

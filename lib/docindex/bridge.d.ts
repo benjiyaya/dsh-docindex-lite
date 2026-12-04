@@ -86,7 +86,14 @@ export declare class DocIndex {
     readonly duplicates: DuplicateDetector;
     private readonly bm25Cache;
     constructor(opts: DocIndexOptions);
-    /** Warm the BM25 index from cache. Call once at startup. */
+    /**
+     * Warm the BM25 index from cache. Call once at startup.
+     *
+     * The cache stores tokens, so it is only usable while the tokenizer that wrote
+     * it is the tokenizer reading it. When the stamp does not match (a tokenizer
+     * change, or a cache written by an older build), the rows are dropped and
+     * rebuilt from the stored trees: derived data, so nothing is lost.
+     */
     warmStart(): Promise<void>;
     /**
      * Ingest a file: parse → duplicate check → tree → summarize → store.

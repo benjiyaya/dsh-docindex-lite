@@ -45,9 +45,13 @@ import { buildTree } from "./ingest/tree-builder.js";
 import { Summarizer } from "./ingest/summarizer.js";
 import { Verifier } from "./ingest/verify.js";
 import { DuplicateDetector, DuplicateDocumentError } from "./duplicate.js";
+import { TOKENIZER_VERSION } from "./retrieve/bm25-index.js";
 import { createLogger } from "../logger.js";
 
 const log = createLogger("docindex-bridge");
+
+/** Meta key holding the tokenizer version the BM25 cache was built with. */
+const BM25_TOKENIZER_KEY = "bm25_tokenizer_version";
 
 /** Result of an ingest run. */
 export interface IngestResult {
@@ -139,15 +143,42 @@ export class DocIndex {
     });
   }
 
-  /** Warm the BM25 index from cache. Call once at startup. */
+  /**
+   * Warm the BM25 index from cache. Call once at startup.
+   *
+   * The cache stores tokens, so it is only usable while the tokenizer that wrote
+   * it is the tokenizer reading it. When the stamp does not match (a tokenizer
+   * change, or a cache written by an older build), the rows are dropped and
+   * rebuilt from the stored trees: derived data, so nothing is lost.
+   */
   async warmStart(): Promise<void> {
-    // Prune stale BM25 entries whose docs no longer have a tree. Without this,
-    // deleted or re-indexed docs leave orphan records that produce "node not
-    // resolved" drops at retrieval time.
-    const liveDocIds = new Set(
-      (await this.adapter.listIndexedDocuments()).map((d) => d.doc_id),
+    const live = await this.adapter.listIndexedDocuments();
+    const liveDocIds = new Set(live.map((d) => d.doc_id));
+
+    const stamp = await this.adapter.getMeta(BM25_TOKENIZER_KEY);
+    if (stamp === String(TOKENIZER_VERSION)) {
+      // Prune stale BM25 entries whose docs no longer have a tree. Without this,
+      // deleted or re-indexed docs leave orphan records that produce "node not
+      // resolved" drops at retrieval time.
+      await this.bm25.warmStart(liveDocIds);
+      return;
+    }
+
+    this.bm25.clear();
+    await this.adapter.wipeBm25();
+    let rebuilt = 0;
+    for (const doc of live) {
+      const structure = await this.adapter.getDocumentStructureFull(doc.doc_id);
+      if (structure !== null && structure.length > 0) {
+        await this.bm25.addDocument(doc.doc_id, structure);
+        rebuilt += 1;
+      }
+    }
+    await this.adapter.setMeta(BM25_TOKENIZER_KEY, String(TOKENIZER_VERSION));
+    log.info(
+      { docs: rebuilt, tokenizer: TOKENIZER_VERSION },
+      "Rebuilt BM25 cache for the current tokenizer",
     );
-    await this.bm25.warmStart(liveDocIds);
   }
 
   // ── Ingest ────────────────────────────────────────────────────────────────
@@ -228,6 +259,11 @@ export class DocIndex {
       // 2. Build tree.
       const { structure } = await buildTree(parserOutput, this.config);
 
+      // 2b. Keep the text that sits outside every leaf: the preamble before the
+      //     first heading, and a heading's own paragraph before its first
+      //     sub-heading. Without these, a README intro is stored nowhere.
+      addOwnSegmentNodes(structure, parserOutput.type);
+
       // 3. Text resolver (PDF nodes carry no `text` until pages are stitched).
       const resolveText = makeTextResolver(parserOutput);
 
@@ -241,6 +277,9 @@ export class DocIndex {
       //     content. The tree builder sets only title/range; without this,
       //     stored nodes are textless and retrieval returns empty passages.
       materializeLeafText(structure, resolveText);
+
+      // 4c. Drop synthetic nodes that turned out to hold only a heading line.
+      pruneEmptySynthetic(structure);
 
       // 5. Verify (PDF only — markdown/docx headings are authoritative).
       const verifyResult =
@@ -466,5 +505,100 @@ function materializeLeafText(
     } else {
       materializeLeafText(node.nodes, resolveText);
     }
+  }
+}
+
+/** Page (PDF) or line anchor of a node. */
+function anchorOf(node: DocNode, isPdf: boolean): number {
+  return isPdf ? node.start_index : (node.line_num ?? node.start_index);
+}
+
+/**
+ * Add nodes for text the heading tree cannot represent.
+ *
+ * A heading's own paragraph (the text between `## Section` and its first
+ * `### Sub-section`) belongs to the section, not to any sub-section, and the
+ * preamble before the first heading belongs to nothing at all. Both used to be
+ * in the source, inside the node's line range, and stored nowhere: the stored
+ * tree had no node whose text covered them, so they were unsearchable.
+ *
+ * Each becomes a synthetic leaf with its own range, which the text resolver then
+ * fills exactly like any other leaf.
+ */
+function addOwnSegmentNodes(nodes: DocNode[], type: DocIndexDocType): void {
+  const isPdf = type === "pdf";
+  const first = nodes[0];
+  if (first !== undefined) {
+    const firstAnchor = anchorOf(first, isPdf);
+    if (firstAnchor > 1) {
+      nodes.unshift(
+        syntheticLeaf("Preamble", 1, firstAnchor - 1, isPdf, type),
+      );
+    }
+  }
+
+  const visit = (node: DocNode): void => {
+    const children = node.nodes;
+    if (children === undefined || children.length === 0) return;
+    const ownStart = anchorOf(node, isPdf);
+    const firstChildAnchor = anchorOf(children[0]!, isPdf);
+    const ownEnd = firstChildAnchor - 1;
+    // Line-anchored: the heading line alone is not a paragraph, so require at
+    // least one more line. A page is a page, so PDFs take any non-empty range.
+    const wideEnough = isPdf ? ownEnd >= ownStart : ownEnd > ownStart;
+    if (wideEnough) {
+      children.unshift(
+        syntheticLeaf(`${node.title} (introduction)`, ownStart, ownEnd, isPdf, type),
+      );
+    }
+    for (const child of children) visit(child);
+  };
+
+  for (const node of nodes) visit(node);
+}
+
+/** A parser-less node covering a line range (markdown/docx/txt) or page range. */
+function syntheticLeaf(
+  title: string,
+  start: number,
+  end: number,
+  isPdf: boolean,
+  type: DocIndexDocType,
+): DocNode {
+  return {
+    title,
+    node_id: DocIndexAdapter.newNodeId(),
+    start_index: start,
+    end_index: end,
+    ...(isPdf ? {} : { line_num: start }),
+    synthetic: true,
+    parser_meta: {
+      heading_detected_by: type === "pdf" ? "font" : "markdown_heading",
+      confidence: 1,
+    },
+  };
+}
+
+/**
+ * Drop synthetic leaves that hold nothing but their heading.
+ *
+ * `# Project` immediately followed by `## Install` produces an "introduction"
+ * range containing one heading line. Keeping it would add a passage that quotes
+ * its own title back at the reader.
+ */
+function pruneEmptySynthetic(nodes: DocNode[]): void {
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const node = nodes[i]!;
+    if (node.nodes !== undefined && node.nodes.length > 0) {
+      pruneEmptySynthetic(node.nodes);
+      continue;
+    }
+    if (node.synthetic !== true) continue;
+    const body = (node.text ?? "")
+      .split("\n")
+      .filter((line) => !/^\s*#{1,6}\s/.test(line))
+      .join(" ")
+      .trim();
+    if (body.length === 0) nodes.splice(i, 1);
   }
 }
