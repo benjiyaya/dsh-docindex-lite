@@ -1,6 +1,6 @@
 {
   "name": "dsh-docindex-lite",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DocIndex Lite for DeepSeek Harness — a local, vectorless RAG knowledge base for text documents only: PDF, Markdown, plain text and Word, with BM25 + LLM reasoning retrieval and SQLite storage. No vision model, no OCR, no ffmpeg.",
   "type": "module",
   "main": "lib/index.js",
