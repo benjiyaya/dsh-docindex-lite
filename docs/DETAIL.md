@@ -82,7 +82,7 @@ The plugin needs a DSH profile with a web carrier for the page; the agent tools 
 anywhere.
 
 ```sh
-dsh plugin install dsh-docindex-lite
+dsh plugin --profile web add dsh-docindex-lite
 ```
 
 Then restart, or enable **DocIndex knowledge base** in Settings → Plugins. Every

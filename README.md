@@ -78,8 +78,8 @@ covers that gap, at the cost of a few LLM calls when BM25 is not confident.
 
 | | |
 |---|---|
-| **Node.js** | ≥ 22.5 (for the built-in `node:sqlite`) |
-| **DSH** | a profile with `@deepseek-ai/dsh-base` ≥ `0.1.0-rc.5` |
+| **Node.js** | ≥ 22.13 (the first release with `node:sqlite` unflagged) |
+| **DSH** | a profile with `@deepseek-ai/dsh-base` ≥ `0.1.0-rc.5`; DSH 0.2.x itself needs Node ≥ 24.9 |
 | **A model** | whatever DSH is already routed to. It only ever has to read and write text. |
 
 There is nothing else to install. The knowledge base is one SQLite file, and the
@@ -384,8 +384,10 @@ The test suite runs fully offline against a real SQLite file with a stub model.
 
 `package.json` pins the DSH runtime packages as devDependencies, which is what lets a
 clean checkout build and test without a DSH profile. They stay dev-only: a plugin
-installed into a profile resolves `@deepseek-ai/*` from the Host, and `.npmrc` (with
-`legacy-peer-deps`) is what keeps it that way.
+installed into a profile resolves `@deepseek-ai/*` from the Host. What enforces that
+is the profile's generated `pnpm-workspace.yaml` (`autoInstallPeers: false`), not the
+`.npmrc` in this directory — npm reads that only when this checkout is the install
+root, and it is not published.
 
 **Layout**
 

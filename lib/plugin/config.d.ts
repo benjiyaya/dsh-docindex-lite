@@ -70,7 +70,7 @@ export interface Config {
     /** Similarity at or above which a result reports the near-match (0.70). */
     duplicateWarnThreshold?: number;
     /**
-     * Serve the knowledge-base page's API at `/api/docindex`.
+     * Serve the knowledge-base page's API at `/api/docindex-lite`.
      *
      * The page itself lives in the browser bundle and needs no setting; this only
      * turns its data source on or off. Leave it on to get the documents table and
