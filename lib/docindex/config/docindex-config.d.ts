@@ -19,6 +19,14 @@ export declare const docIndexConfigSchema: z.ZodObject<{
     maxPageNumEachNode: z.ZodDefault<z.ZodNumber>;
     /** Max tokens a single leaf node may contain before recursive splitting. */
     maxTokenNumEachNode: z.ZodDefault<z.ZodNumber>;
+    /**
+     * Largest source file this pipeline will read, in bytes.
+     *
+     * Text extraction happens in memory, and a compressed container can declare
+     * far more text than the file weighs (a .docx is a zip). The cap bounds both
+     * the file and what it declares on the way out.
+     */
+    maxDocumentBytes: z.ZodDefault<z.ZodNumber>;
     /** Nodes shorter than this (in tokens) skip the LLM summary call and keep raw text. */
     summaryTokenThreshold: z.ZodDefault<z.ZodNumber>;
     /** Fuse.js score (0–100) at/above which a header/page match is accepted confidently. */
@@ -48,6 +56,7 @@ export declare const docIndexConfigSchema: z.ZodObject<{
 }, "strip", z.ZodTypeAny, {
     summaryTokenThreshold: number;
     maxTokenNumEachNode: number;
+    maxDocumentBytes: number;
     bm25FastTrackConfidence: number;
     defaultTopK: number;
     maxRetrieveSteps: number;
@@ -62,6 +71,7 @@ export declare const docIndexConfigSchema: z.ZodObject<{
 }, {
     summaryTokenThreshold?: number | undefined;
     maxTokenNumEachNode?: number | undefined;
+    maxDocumentBytes?: number | undefined;
     bm25FastTrackConfidence?: number | undefined;
     defaultTopK?: number | undefined;
     maxRetrieveSteps?: number | undefined;

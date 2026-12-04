@@ -73,7 +73,7 @@ export async function runIngest(
   const attempt = runtime.activity.start({ path: filePath, via: "agent" });
   try {
     const result = await withLlmScope(scopeFor(runtime, exec), () =>
-      index.ingestDocument(filePath, options),
+      index.ingestDocument(filePath, { ...options, signal: exec.signal }),
     );
     if (result.status === "error") {
       runtime.activity.fail(attempt.id, result.error_message ?? "ingest failed");

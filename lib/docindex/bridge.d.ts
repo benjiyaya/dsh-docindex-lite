@@ -43,6 +43,14 @@ export interface IngestResult {
     /** Header verification accuracy (0–1). PDFs only. */
     verify_accuracy?: number;
     /**
+     * Leaves whose summary call failed and fell back to truncated text.
+     *
+     * The document is still indexed (its body is searchable), but the reasoning
+     * walk over summaries is weaker for those nodes, and the caller should know
+     * rather than discovering it as vague answers.
+     */
+    summaries_failed?: number;
+    /**
      * A stored document this one closely resembles, when it was indexed anyway.
      *
      * Present when similarity is at or above the warn threshold but below the
@@ -109,6 +117,7 @@ export declare class DocIndex {
      */
     ingestDocument(filePath: string, options?: {
         force?: boolean;
+        signal?: AbortSignal;
     }): Promise<IngestResult>;
     /** Retrieve a context bundle for a query. */
     retrieve(query: string, opts?: RetrieveOptions): Promise<RetrieveResult>;

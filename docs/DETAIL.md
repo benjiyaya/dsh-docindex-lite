@@ -118,6 +118,7 @@ a patch replaces a row's config, it does not merge:
 | `maxUploadBytes` | `33554432` | Largest file the page may upload; index bigger ones by path |
 | `uploadDir` | beside the database | Where browser uploads are staged |
 | `graphMaxNodes` | `900` | Upper bound on section nodes per graph response |
+| `maxDocumentBytes` | `67108864` | Largest file the pipeline reads; also caps a `.docx`'s declared zip contents |
 | `provider` / `model` | unset | Pin DocIndex's model calls instead of following the session |
 | `minOutputTokens` | `2048` | Output-budget floor for reasoning models |
 

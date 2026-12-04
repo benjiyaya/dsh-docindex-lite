@@ -100,7 +100,8 @@ normalisation step, because there is only one modality.
 Key knobs (set via the plugin row in the profile's `cordis.patch.yml`, which
 REPLACES the config rather than merging): `namespace` (isolate KBs in one file),
 `summaryTokenThreshold` (500), `bm25FastTrackConfidence` (0.8), `defaultTopK`
-(5), `maxRetrieveSteps` (6), `contextTokenBudget` (8000), `provider`/`model`
+(5), `maxRetrieveSteps` (6), `contextTokenBudget` (8000), `maxDocumentBytes`
+(64 MB, also caps a `.docx`'s declared zip contents), `provider`/`model`
 (pin ingestion to a cheaper model), `inputPricePer1K`/`outputPricePer1K` (USD
 rollups), `minOutputTokens` (2048, for reasoning models).
 

@@ -34,7 +34,7 @@
   "scripts": {
     "build": "node ./node_modules/typescript/bin/tsc -p tsconfig.json && node scripts/build-client.mjs --minify",
     "typecheck": "node ./node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
-    "test": "node tests/kb.test.mjs && node tests/plugin.test.mjs && node tests/docx.test.mjs && node tests/duplicate.test.mjs && node tests/api.test.mjs && node tests/client.test.mjs && node tests/logger.test.mjs && node tests/retrieval.test.mjs",
+    "test": "node tests/kb.test.mjs && node tests/plugin.test.mjs && node tests/docx.test.mjs && node tests/duplicate.test.mjs && node tests/api.test.mjs && node tests/client.test.mjs && node tests/logger.test.mjs && node tests/retrieval.test.mjs && node tests/hardening.test.mjs",
     "clean": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\"",
     "build:client": "node scripts/build-client.mjs",
     "watch:client": "node scripts/build-client.mjs --watch"

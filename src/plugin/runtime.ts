@@ -177,6 +177,7 @@ export class KnowledgeBaseRuntime {
     return {
       summaryTokenThreshold: this.config.summaryTokenThreshold,
       maxTokenNumEachNode: this.config.maxTokenNumEachNode,
+      maxDocumentBytes: this.config.maxDocumentBytes,
       duplicateCheck: this.config.duplicateCheck,
       duplicateRefuseThreshold: this.config.duplicateRefuseThreshold,
       duplicateWarnThreshold: this.config.duplicateWarnThreshold,

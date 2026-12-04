@@ -291,6 +291,7 @@ include every field you care about:
 |---|---|---|
 | `summaryTokenThreshold` | `500` | Sections shorter than this keep their raw text instead of paying for an LLM summary. |
 | `maxTokenNumEachNode` | `20000` | Split a section above this size. |
+| `maxDocumentBytes` | `67108864` | Largest file the pipeline will read (64 MB). Also bounds what a `.docx` may declare inside its zip, and the base64 payload a page upload may send. |
 
 **Retrieval**
 
@@ -435,6 +436,17 @@ full `dsh-docindex` plugin.
 **Ingest is refused as a duplicate.** The error names the stored document and the
 similarity. That is a decision, not a failure: tell the user which document it
 matches. `force: true` is for a deliberate revision.
+
+**"over the 64 MB limit (maxDocumentBytes)".** The file is larger than the pipeline
+will read into memory. Raise `maxDocumentBytes` if you trust it, or split it. A
+`.docx` can hit the same limit without being large on disk, because a zip may
+declare far more text than it weighs; that case is refused before anything is
+inflated.
+
+**A re-ingest failed, but search still finds the old version.** That is deliberate.
+A failed re-ingest keeps the previous indexed document and records the error on its
+row, so a bad file cannot quietly remove a good one. Fix the source and re-ingest,
+or delete the document to drop the old version too.
 
 **"No model route resolved".** Page actions need a model. Set `provider` and `model`
 in the plugin config, or pick a default model in Settings. The agent tools take the

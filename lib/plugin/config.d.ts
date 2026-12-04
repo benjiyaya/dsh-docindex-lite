@@ -26,6 +26,13 @@ export interface Config {
     summaryTokenThreshold?: number;
     /** Max tokens per leaf node before recursive splitting. */
     maxTokenNumEachNode?: number;
+    /**
+     * Largest source file the pipeline will read, in bytes (default 64 MB).
+     *
+     * Applies to files ingested by path and, on the page, to the base64 payload
+     * before it is decoded. Also bounds what a .docx may declare inside its zip.
+     */
+    maxDocumentBytes?: number;
     /** BM25 confidence (0-1) at/above which search skips the reasoning walk. */
     bm25FastTrackConfidence?: number;
     /** Default number of passages returned. */

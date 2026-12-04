@@ -21,6 +21,8 @@ export interface SummarizeResult {
     summarized: number;
     /** Number of nodes that kept raw text (under threshold). */
     skipped: number;
+    /** Number of summary calls that failed and fell back to truncated text. */
+    failed: number;
 }
 export declare class Summarizer {
     private readonly llm;

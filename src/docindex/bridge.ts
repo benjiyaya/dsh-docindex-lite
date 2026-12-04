@@ -23,6 +23,7 @@
  */
 
 import { basename } from "node:path";
+import { stat } from "node:fs/promises";
 import type { KbDatabase } from "../kb-database.js";
 import type { DocIndexDocType, DocNode } from "../types.js";
 import type { DocIndexConfig } from "./config/docindex-config.js";
@@ -65,6 +66,14 @@ export interface IngestResult {
   node_count: number;
   /** Header verification accuracy (0–1). PDFs only. */
   verify_accuracy?: number;
+  /**
+   * Leaves whose summary call failed and fell back to truncated text.
+   *
+   * The document is still indexed (its body is searchable), but the reasoning
+   * walk over summaries is weaker for those nodes, and the caller should know
+   * rather than discovering it as vague answers.
+   */
+  summaries_failed?: number;
   /**
    * A stored document this one closely resembles, when it was indexed anyway.
    *
@@ -127,7 +136,7 @@ export class DocIndex {
     this.parserRegistry = new ParserRegistry({
       markdown: new MarkdownParser(),
       pdfjs: new PdfjsParser(),
-      docx: new DocxParser(),
+      docx: new DocxParser({ maxEntryBytes: this.config.maxDocumentBytes }),
     });
     this.summarizer = new Summarizer(this.llmClient, this.config);
     this.verifier = new Verifier(this.llmClient, this.config);
@@ -152,7 +161,16 @@ export class DocIndex {
    * rebuilt from the stored trees: derived data, so nothing is lost.
    */
   async warmStart(): Promise<void> {
-    const live = await this.adapter.listIndexedDocuments();
+    // A row still marked `indexing` belongs to a process that died mid-ingest:
+    // nothing is writing it, and the page would show it as live work forever.
+    await this.adapter.reconcileInterrupted(
+      "ingest was interrupted before it finished; re-ingest to recover",
+    );
+
+    // Derived data: a document with a stored tree is searchable regardless of
+    // its status. Pruning by status used to drop an error-marked row's BM25 rows
+    // on restart even though its tree was still there.
+    const live = await this.adapter.listDocumentsWithTrees();
     const liveDocIds = new Set(live.map((d) => d.doc_id));
 
     const stamp = await this.adapter.getMeta(BM25_TOKENIZER_KEY);
@@ -197,7 +215,7 @@ export class DocIndex {
    */
   async ingestDocument(
     filePath: string,
-    options: { force?: boolean } = {},
+    options: { force?: boolean; signal?: AbortSignal } = {},
   ): Promise<IngestResult> {
     const docName = basename(filePath);
     // Whether a row for this path existed beforehand decides what a refusal has
@@ -207,8 +225,22 @@ export class DocIndex {
     log.info({ docId, docName, filePath }, "Ingest starting");
 
     try {
+      options.signal?.throwIfAborted();
+
+      // Size gate before anything reads the file into memory.
+      const info = await stat(filePath).catch(() => undefined);
+      if (info !== undefined && info.size > this.config.maxDocumentBytes) {
+        const mb = (info.size / 1024 / 1024).toFixed(1);
+        const cap = (this.config.maxDocumentBytes / 1024 / 1024).toFixed(0);
+        throw new Error(
+          `"${docName}" is ${mb} MB, over the ${cap} MB limit ` +
+            `(maxDocumentBytes in the plugin config).`,
+        );
+      }
+
       // 1. Parse.
       const parserOutput = await this.parserRegistry.extract(filePath);
+      options.signal?.throwIfAborted();
       if (joinText(parserOutput.pages).trim().length === 0) {
         // An image-only PDF has no text layer, and this build deliberately
         // carries no OCR or vision fallback. Say so instead of indexing nothing.
@@ -272,6 +304,7 @@ export class DocIndex {
         structure,
         resolveText,
       );
+      options.signal?.throwIfAborted();
 
       // 4b. Materialize raw text onto leaf nodes so retrieval returns actual
       //     content. The tree builder sets only title/range; without this,
@@ -299,6 +332,7 @@ export class DocIndex {
           (summaryResult.cost + (verifyResult?.cost ?? 0)) * 1e6,
         ) / 1e6;
 
+      options.signal?.throwIfAborted();
       await this.adapter.storeDocument(
         docId,
         {
@@ -339,6 +373,9 @@ export class DocIndex {
         ...(verifyResult?.accuracy !== undefined
           ? { verify_accuracy: verifyResult.accuracy }
           : {}),
+        ...(summaryResult.failed > 0
+          ? { summaries_failed: summaryResult.failed }
+          : {}),
         ...(nearDuplicate !== undefined ? { near_duplicate: nearDuplicate } : {}),
       };
     } catch (err) {
@@ -361,10 +398,23 @@ export class DocIndex {
       }
       const msg = err instanceof Error ? err.message : String(err);
       log.error({ docId, err: msg }, "Ingest failed");
-      await this.adapter.markStatus(filePath, "error", {
-        docId,
-        errorMessage: msg,
-      });
+
+      // A failed *re-ingest* must not destroy a document that is already
+      // searchable: put the previous status back and record the error beside it.
+      // Before this, the row flipped to `error` while the old tree stayed, so the
+      // document was searchable until the next restart and then silently
+      // vanished (warm start only kept `indexed` rows).
+      if (prior !== null) {
+        await this.adapter.markStatus(filePath, prior.status, {
+          docId,
+          errorMessage: msg,
+        });
+      } else {
+        await this.adapter.markStatus(filePath, "error", {
+          docId,
+          errorMessage: msg,
+        });
+      }
       return {
         doc_id: docId,
         doc_name: docName,

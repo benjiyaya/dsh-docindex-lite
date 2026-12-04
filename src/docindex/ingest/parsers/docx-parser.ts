@@ -23,8 +23,34 @@ export class DocxParser implements ParserBase {
   readonly name = "docx";
   readonly extensions = [".docx"] as const;
 
+  constructor(
+    options: {
+      /**
+       * Largest `word/document.xml` this parser will let the zip library
+       * inflate. A .docx is a zip, and a 120 KB file can declare 50 MB of text
+       * inside it: deflate makes that trivial. The check reads the central
+       * directory, so the refusal happens before anything is expanded.
+       */
+      maxEntryBytes?: number;
+    } = {},
+  ) {
+    this.maxEntryBytes = options.maxEntryBytes ?? 64 * 1024 * 1024;
+  }
+
+  private readonly maxEntryBytes: number;
+
   async extract(filePath: string): Promise<ParserOutput> {
     const buffer = await readFile(filePath);
+
+    const declared = declaredZipEntrySize(buffer, "word/document.xml");
+    if (declared !== undefined && declared > this.maxEntryBytes) {
+      const mb = (declared / 1024 / 1024).toFixed(1);
+      const cap = (this.maxEntryBytes / 1024 / 1024).toFixed(0);
+      throw new Error(
+        `this .docx expands word/document.xml to ${mb} MB, over the ${cap} MB ` +
+          `limit (maxDocumentBytes). Refusing before inflating it.`,
+      );
+    }
 
     // Convert .docx → HTML, then map heading tags back to ATX markdown so the
     // existing header scanner can build the tree.
@@ -60,6 +86,47 @@ export class DocxParser implements ParserBase {
       line_count: lines.length,
     };
   }
+}
+
+/**
+ * Read one entry's *declared* uncompressed size from a zip central directory,
+ * without inflating anything.
+ *
+ * Returns undefined when the file is not a readable zip (mammoth will produce
+ * its own error for those), so this can only ever tighten the guard.
+ */
+export function declaredZipEntrySize(buffer: Buffer, entryName: string): number | undefined {
+  const EOCD = 0x06054b50;
+  const CENTRAL = 0x02014b50;
+
+  // The end-of-central-directory record sits at the end, after an optional
+  // comment of up to 64 KB.
+  let eocd = -1;
+  for (let i = buffer.length - 22; i >= 0 && i >= buffer.length - 22 - 65535; i--) {
+    if (buffer.readUInt32LE(i) === EOCD) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return undefined;
+
+  const count = buffer.readUInt16LE(eocd + 10);
+  const cdOffset = buffer.readUInt32LE(eocd + 16);
+  let p = cdOffset;
+
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > buffer.length) return undefined;
+    if (buffer.readUInt32LE(p) !== CENTRAL) return undefined;
+    const uncompressed = buffer.readUInt32LE(p + 24);
+    const nameLen = buffer.readUInt16LE(p + 28);
+    const extraLen = buffer.readUInt16LE(p + 30);
+    const commentLen = buffer.readUInt16LE(p + 32);
+    if (p + 46 + nameLen > buffer.length) return undefined;
+    const name = buffer.toString("utf8", p + 46, p + 46 + nameLen);
+    if (name === entryName) return uncompressed;
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return undefined;
 }
 
 /**

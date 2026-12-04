@@ -85,6 +85,20 @@ export declare class DocIndexAdapter {
     listDocuments(): Promise<DocIndexDocDocument[]>;
     /** List only documents that have a non-empty indexed tree. */
     listIndexedDocuments(): Promise<DocIndexDocDocument[]>;
+    /**
+     * List documents that have a stored tree, whatever their status.
+     *
+     * A failed re-ingest leaves the previous tree in place, and that tree is what
+     * BM25 is built from, so pruning the cache by status discarded usable data.
+     */
+    listDocumentsWithTrees(): Promise<DocIndexDocDocument[]>;
+    /**
+     * Close out rows a dead process left in `indexing`.
+     *
+     * Nothing else reconciles them: the ledger that shows live work is in memory,
+     * so a crashed ingest would otherwise display as running forever.
+     */
+    reconcileInterrupted(message: string): Promise<number>;
     getDocument(docId: string): Promise<DocIndexDocDocument | null>;
     /**
      * Find a document by source path, comparing case- and separator-insensitively

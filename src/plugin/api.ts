@@ -20,7 +20,7 @@
  */
 
 import { extname } from "node:path";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, stat, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import type { Context } from "@deepseek-ai/cordis";
 import type { KnowledgeBaseRuntime } from "./runtime.js";
@@ -220,7 +220,7 @@ async function handle(request: Request, deps: ApiDeps): Promise<Response> {
     }
 
     if (op === undefined) return reply(rpcId, fail("bad-request", "Missing operation."));
-    const value = await dispatch(op as ApiOp, args, deps);
+    const value = await dispatch(op as ApiOp, args, deps, request.signal);
     return reply(rpcId, { ok: true, value });
   } catch (error) {
     if (error instanceof ApiError) {
@@ -236,6 +236,7 @@ async function dispatch(
   op: ApiOp,
   args: Record<string, unknown>,
   deps: ApiDeps,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   switch (op) {
     case "health":
@@ -276,13 +277,13 @@ async function dispatch(
     }
 
     case "search":
-      return search(requireString(args.query, "query"), args, deps);
+      return search(requireString(args.query, "query"), args, deps, signal);
 
     case "ingest":
-      return ingest(args, deps);
+      return ingest(args, deps, signal);
 
     case "upload":
-      return upload(args, deps);
+      return upload(args, deps, signal);
 
     case "delete":
       return remove(args, deps);
@@ -410,11 +411,12 @@ async function search(
   query: string,
   args: Record<string, unknown>,
   deps: ApiDeps,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   const route = requireRoute(deps);
   const index = await deps.runtime.index();
   const result = await withLlmScope(
-    { provider: route.provider, model: route.model, signal: requestSignal(args) },
+    { provider: route.provider, model: route.model, ...(signal !== undefined ? { signal } : {}) },
     () =>
       index.retrieve(query, {
         topK: numberArg(args.top_k, 5, 1, 20),
@@ -440,13 +442,17 @@ async function search(
 
 // ── Writes ─────────────────────────────────────────────────────────────────
 
-async function ingest(args: Record<string, unknown>, deps: ApiDeps): Promise<unknown> {
+async function ingest(
+  args: Record<string, unknown>,
+  deps: ApiDeps,
+  signal?: AbortSignal,
+): Promise<unknown> {
   const path = await ensureReadable(String(args.path));
   assertAllowed(path);
   if (deps.runtime.activity.running(path) !== undefined) {
     throw new ApiError("busy", `An ingest of "${baseName(path)}" is already running.`);
   }
-  return runIngest(path, deps, "path", args.force === true);
+  return runIngest(path, deps, "path", args.force === true, signal);
 }
 
 /**
@@ -468,11 +474,26 @@ async function ingest(args: Record<string, unknown>, deps: ApiDeps): Promise<unk
 async function upload(
   args: Record<string, unknown>,
   deps: ApiDeps,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   const name = sanitizeName(String(args.name ?? "upload.bin"));
   assertAllowed(name);
   const encoded = typeof args.data === "string" ? args.data : "";
   if (encoded.length === 0) throw new ApiError("bad-request", `"${name}" arrived with no bytes.`);
+
+  // Check the *encoded* length before decoding: base64 is 4/3 of the payload, so
+  // decoding first meant a 200 MB body was materialised as a Buffer only to be
+  // rejected afterwards.
+  const declared = Math.floor((encoded.length * 3) / 4);
+  if (declared > deps.config.maxUploadBytes) {
+    throw new ApiError(
+      "too-large",
+      `"${name}" is about ${(declared / 1024 / 1024).toFixed(1)} MB, over the ` +
+        `${(deps.config.maxUploadBytes / 1024 / 1024).toFixed(0)} MB limit ` +
+        `(maxUploadBytes in the plugin config). Ingest it by path instead, or raise the limit.`,
+    );
+  }
+
   const bytes = Buffer.from(encoded, "base64");
   if (bytes.byteLength === 0) throw new ApiError("bad-request", `"${name}" decoded to nothing.`);
   if (bytes.byteLength > deps.config.maxUploadBytes) {
@@ -485,11 +506,20 @@ async function upload(
   }
 
   const dir = deps.config.uploadDir.length > 0 ? deps.config.uploadDir : uploadDir(deps);
-  await mkdir(dir, { recursive: true });
+  // Owner-only: these are the user's documents sitting in a directory that had
+  // been created world-readable.
+  await mkdir(dir, { recursive: true, mode: 0o700 });
   const target = joinPath(dir, uniqueName(name));
-  await writeFile(target, bytes);
+  await writeFile(target, bytes, { mode: 0o600 });
   deps.read.forgetSource(target);
-  return runIngest(target, deps, "upload", args.force === true);
+  try {
+    return await runIngest(target, deps, "upload", args.force === true, signal);
+  } catch (error) {
+    // The staged copy exists to hold a source path for a document that was
+    // created. If the ingest did not happen, it is litter.
+    await unlink(target).catch(() => undefined);
+    throw error;
+  }
 }
 
 /** Shared ingest body for both entry points, with ledger bookkeeping. */
@@ -498,13 +528,14 @@ async function runIngest(
   deps: ApiDeps,
   origin: "path" | "upload",
   force = false,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   const route = requireRoute(deps);
   const attempt = deps.runtime.activity.start({ path, via: "page" });
   try {
     const index = await deps.runtime.index();
     const result = await withLlmScope({ provider: route.provider, model: route.model }, () =>
-      index.ingestDocument(path, { force }),
+      index.ingestDocument(path, { force, ...(signal !== undefined ? { signal } : {}) }),
     );
     deps.read.invalidate(result.doc_id);
     if (result.status === "error") {
@@ -558,8 +589,21 @@ async function remove(args: Record<string, unknown>, deps: ApiDeps): Promise<unk
   if (doc === null) throw new ApiError("not-found", `No document "${docId}".`);
   const deleted = await index.deleteDocument(docId);
   deps.read.invalidate(docId);
-  if (doc.source_path !== undefined) deps.read.forgetSource(doc.source_path);
+  if (doc.source_path !== undefined) {
+    deps.read.forgetSource(doc.source_path);
+    // A copy this page staged is ours to clean up. A file the user indexed by
+    // path is theirs: deleting the document must never delete their original.
+    await removeStagedCopy(doc.source_path, deps);
+  }
   return { doc_id: docId, deleted, doc_name: doc.doc_name };
+}
+
+/** Delete a file only if it sits inside the uploads directory this page owns. */
+async function removeStagedCopy(sourcePath: string, deps: ApiDeps): Promise<void> {
+  const dir = deps.config.uploadDir.length > 0 ? deps.config.uploadDir : uploadDir(deps);
+  if (!isInside(dir, sourcePath)) return;
+  await unlink(sourcePath).catch(() => undefined);
+  deps.read.forgetSource(sourcePath);
 }
 
 // ── Guards ─────────────────────────────────────────────────────────────────
@@ -630,6 +674,24 @@ function joinPath(dir: string, name: string): string {
   return `${dir.replace(/[/\\]+$/u, "")}/${name}`;
 }
 
+/**
+ * Whether `child` is one of `dir`'s files.
+ *
+ * Compared on resolved, forward-slash paths, case-folded where the filesystem is
+ * (Windows, macOS): a staged file lives under the directory this page created,
+ * and nothing outside it may be unlinked by a page action.
+ */
+function isInside(dir: string, child: string): boolean {
+  const fold = process.platform === "win32" || process.platform === "darwin";
+  const normal = (p: string): string => {
+    const slashed = p.replace(/\\/gu, "/").replace(/\/+$/u, "");
+    return fold ? slashed.toLowerCase() : slashed;
+  };
+  const base = normal(dir);
+  const target = normal(child);
+  return target.startsWith(`${base}/`);
+}
+
 function uniqueName(name: string): string {
   const ext = extname(name);
   const stem = ext.length > 0 ? name.slice(0, -ext.length) : name;
@@ -667,14 +729,6 @@ function numberArg(value: unknown, fallback: number, low: number, high: number):
   const parsed = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(parsed)) return fallback;
   return Math.min(high, Math.max(low, Math.round(parsed)));
-}
-
-/**
- * A caller may pass its own abort id for tracing; the carrier's own signal is not
- * forwarded to plugin handlers, so long calls are bounded by the request itself.
- */
-function requestSignal(_args: Record<string, unknown>): AbortSignal | undefined {
-  return undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

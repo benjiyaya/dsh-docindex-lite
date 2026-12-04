@@ -31,6 +31,13 @@ export interface Config {
   summaryTokenThreshold?: number;
   /** Max tokens per leaf node before recursive splitting. */
   maxTokenNumEachNode?: number;
+  /**
+   * Largest source file the pipeline will read, in bytes (default 64 MB).
+   *
+   * Applies to files ingested by path and, on the page, to the base64 payload
+   * before it is decoded. Also bounds what a .docx may declare inside its zip.
+   */
+  maxDocumentBytes?: number;
 
   // ── Retrieval tuning ─────────────────────────────────────────────────────
   /** BM25 confidence (0-1) at/above which search skips the reasoning walk. */
@@ -114,6 +121,7 @@ export const Config: z<Config> = z.object({
 
   summaryTokenThreshold: z.number().default(500),
   maxTokenNumEachNode: z.number().default(20000),
+  maxDocumentBytes: z.number().default(64 * 1024 * 1024),
 
   bm25FastTrackConfidence: z.number().default(0.8),
   defaultTopK: z.number().default(5),
